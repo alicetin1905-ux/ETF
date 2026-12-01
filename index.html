@@ -195,7 +195,7 @@ footer #upd{font-family:var(--mono)}
   <footer>
     <span class="status"><span class="dot" id="dot"></span><span id="src">Connecting…</span></span>
     <span id="upd"></span>
-    <span class="note">VPVR shows real traded volume for the candles on screen (blue = candles that closed up, yellow = closed down; brighter = 70% value area; red line = point of control). ETF numbers are reported daily net flows from SoSoValue.</span>
+    <span class="note">VPVR shows real traded volume for the candles on screen (blue = candles that closed up, yellow = closed down; brighter = 70% value area; red line = point of control). ETF numbers are reported daily net flows from SoSoValue, or from CoinMarketCap when SoSoValue is blocked.</span>
   </footer>
 </main>
 
@@ -214,7 +214,7 @@ footer #upd{font-family:var(--mono)}
   // ---- Formatting ------------------------------------------------------------
   const fP = (v) => v == null || !isFinite(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const fP0 = (v) => v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('en-US');
-  const fUSD = (v) => !isFinite(v) ? '—' : v >= 1e9 ? '$' + (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? '$' + (v / 1e3).toFixed(0) + 'K' : '$' + v.toFixed(0);
+  const fUSD = (v) => v == null || !isFinite(v) ? '—' : v >= 1e9 ? '$' + (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? '$' + (v / 1e3).toFixed(0) + 'K' : '$' + v.toFixed(0);
   const fPct = (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
 
   // ---- Chart -----------------------------------------------------------------
@@ -536,7 +536,8 @@ footer #upd{font-family:var(--mono)}
   }
 
   // ---- ETF flows (SoSoValue) -------------------------------------------------
-  // Opened as a file: read SoSoValue directly. Hosted on claude.ai: the page cannot reach it,
+  // Read SoSoValue directly. Where SoSoValue blocks the request, read the copy in data/ that the
+  // "ETF data" GitHub job saves every 3 hours. Hosted on claude.ai: the page cannot reach either,
   // so a daily job saves the same data to this page's `etf/btc` document.
   const ETF_API = 'https://api.sosovalue.xyz/openapi/v2/etf/';
   let etfCharts = null, etfTimer = null;
@@ -633,11 +634,11 @@ footer #upd{font-family:var(--mono)}
       const v = f.f || 0, w = Math.abs(v) / maxF * 50;
       const bar = v === 0 ? '' : `<i style="${v > 0 ? 'left:50%' : 'right:50%'};width:${w}%;background:${v > 0 ? C.cyan : C.magenta}"></i>`;
       return `<tr><td title="${f.i}"><b>${f.t}</b></td>
-        <td><span class="flowcell"><span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v ? fSigned(v) : '$0'}</span><span class="fb">${bar}</span></span></td>
-        <td>${fUSD(f.a)}</td><td class="${(f.c || 0) < 0 ? 'down' : ''}">${fSigned(f.c || 0)}</td></tr>`;
+        <td><span class="flowcell"><span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${f.f == null ? '—' : v ? fSigned(v) : '$0'}</span><span class="fb">${bar}</span></span></td>
+        <td>${fUSD(f.a)}</td><td class="${(f.c || 0) < 0 ? 'down' : ''}">${f.c == null ? '—' : fSigned(f.c)}</td></tr>`;
     }).join('');
     const when = e.updatedAt ? new Date(e.updatedAt).toLocaleString() : '';
-    $('etf-asof').textContent = `Data for ${fmtDate(e.asOf || last.d)} · SoSoValue · ${etfSource}${when ? ' · fetched ' + when : ''}`;
+    $('etf-asof').textContent = `Data for ${fmtDate(e.asOf || last.d)} · ${e.src || 'SoSoValue'} · ${etfSource}${when ? ' · fetched ' + when : ''}`;
     return true;
   }
 
@@ -671,6 +672,17 @@ footer #upd{font-family:var(--mono)}
       if (run !== etfRun) return;
     }
     const cl = window.claude;
+    if (!cl) {
+      const saved = async () => { const r = await fetch(`data/etf-${asset}.json?t=${Date.now()}`, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+      try {
+        const data = await saved();
+        if (run !== etfRun) return;
+        etfSource = 'saved copy, updated every 3 h';
+        if (!renderETF(data)) { etfMessage(`No ${asset.toUpperCase()} ETF flows in the saved copy yet.`); return; }
+        etfTimer = setInterval(async () => { try { const d = await saved(); if (run === etfRun) renderETF(d); } catch (e) { /* keep last */ } }, 30 * 60 * 1000);
+      } catch (e) { if (run === etfRun) etfMessage('ETF flows could not be loaded: SoSoValue is blocking this network and the saved copy could not be read.'); }
+      return;
+    }
     const db = cl && typeof cl.use === 'function' ? await cl.use('db').catch(() => null) : null;
     if (run !== etfRun) return;
     if (!db) { etfMessage('ETF flows could not be loaded: SoSoValue is not reachable from this network.'); return; }

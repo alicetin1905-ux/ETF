@@ -18,11 +18,16 @@ Or open `index.html` in a browser. There is no build step; the charts use Tradin
 - **ETF inflow/outflow** under the chart, with a BTC / ETH / SOL switch: daily net flows, cumulative net
   inflow, 5- and 20-day totals, net assets, coins held and a per-fund table. Data comes from SoSoValue's
   public API and is checked for updates every 30 minutes. SoSoValue has no ETF data for other coins.
+  Where SoSoValue blocks the request, the page reads `data/etf-*.json` instead, which the "ETF data"
+  GitHub Actions job refreshes every 3 hours (from SoSoValue, or from CoinMarketCap if SoSoValue
+  blocks the job too; CoinMarketCap has 90 days of daily flows and no per-fund flows).
 
 ## Files
 
 - `index.html` — the page.
 - `scripts/etf_flows.py [btc|eth|sol]` — fetches the same ETF data as JSON.
+- `data/etf-btc.json`, `etf-eth.json`, `etf-sol.json` — the saved copy, written by
+  `.github/workflows/etf-data.yml`.
 - `hosted/claude-artifact.html` — the version published as a claude.ai page. It gets prices through the
   Crypto.com connector (BTCUSD-PERP) and reads ETF data from the page's database, which a daily
   scheduled job fills using `scripts/etf_flows.py`.
